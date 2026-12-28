@@ -1,8 +1,11 @@
 /**
- * @file config_path.c
- * @brief Configuration path and resource folder management
+ * @file config_path_resolver.c (PATCHED - portable build)
  *
- * Manages configuration file paths, resource folder creation, and first-run detection.
+ * PATCH NOTE (portable build):
+ *   In ResolveConfigPathUtf8(), a new highest-priority source was inserted:
+ *   --config-dir=<path> on the command line (ConfigPath_ResolveCustomDirW).
+ *   It takes precedence over the standard %LOCALAPPDATA% lookup, enabling
+ *   portable usage without directory junctions.
  */
 #include "config.h"
 #include "config_path_internal.h"
@@ -11,14 +14,15 @@
 #include "utils/package_identity.h"
 #include "utils/win32_dynamic_loader.h"
 #include "log.h"
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <limits.h>
-#include <windows.h>
-#include <shlobj.h>
-#include <shellapi.h>
-#include <objbase.h>
+#include <stdint.h>
+#include <process.h>
+
 
 #define CONFIG_PATH_UNINITIALIZED 0
 #define CONFIG_PATH_INITIALIZING  1
@@ -50,7 +54,17 @@ static BOOL ResolveConfigPathUtf8(char* outPathUtf8, size_t outSize) {
     if (!outPathUtf8 || outSize == 0 || outSize > INT_MAX) return FALSE;
     outPathUtf8[0] = '\0';
 
+    /* PATCHED (portable build): command-line --config-dir= has top priority. */
+    wchar_t customConfigRoot[MAX_PATH] = {0};
+    if (ConfigPath_ResolveCustomDirW(customConfigRoot,
+                                     _countof(customConfigRoot)) &&
+        ConfigPath_BuildFromLocalAppData(customConfigRoot, outPathUtf8,
+                                         outSize)) {
+        return TRUE;
+    }
+
     wchar_t ciConfigRoot[MAX_PATH] = {0};
+
     if (ConfigPath_ResolveCiRootW(ciConfigRoot, _countof(ciConfigRoot)) &&
         ConfigPath_BuildFromLocalAppData(ciConfigRoot, outPathUtf8, outSize)) {
         return TRUE;
@@ -62,7 +76,8 @@ static BOOL ResolveConfigPathUtf8(char* outPathUtf8, size_t outSize) {
         return TRUE;
     }
 
-    /* Never escape the package-private data root when package detection worked. */
+    /* Never escape the package-private data root when package detection
+     * worked. */
     if (IsRunningPackagedApp()) {
         return FALSE;
     }
@@ -98,6 +113,7 @@ static BOOL BuildConfigBaseDirFromPathUtf8(const char* configPathUtf8,
         return FALSE;
     }
     wcscpy_s(outDir, outDirSize, wConfigPath);
+
     return TRUE;
 }
 
@@ -138,8 +154,10 @@ void GetConfigPath(char* path, size_t size) {
 
     /* Avoid project logging here: log initialization itself depends on this path. */
     OutputDebugStringA("Catime: failed to determine configuration path\n");
+
     g_cachedConfigPath[0] = '\0';
     g_cachedConfigBaseDir[0] = '\0';
     InterlockedExchange(&g_configPathInitState, CONFIG_PATH_UNINITIALIZED);
     path[0] = '\0';
 }
+// 注：部分内容可能由AI生成
