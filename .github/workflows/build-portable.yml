@@ -1,1 +1,28 @@
+name: Portable Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**"]
 
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW and CMake
+        run: |
+          choco install mingw cmake -y --no-progress
+          echo "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin" >> $env:GITHUB_PATH
+
+      - name: Build
+        run: |
+          cmake -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Catime-portable
+          path: |
+            build/*.exe
